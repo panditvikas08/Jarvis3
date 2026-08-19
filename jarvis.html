@@ -147,6 +147,209 @@ function processCommand(command) {
     window.location.href = "sms:" + encodeURIComponent(name) + "?body=" + encodeURIComponent(text);
   }
   else if (command.startsWith("open ")) {
+    const appName = command.replace("open ", "").trim();
+    openApp(appName);
+  }
+  else {
+    askAI(command);
+  }
+}
+
+const APP_LINKS = {
+  "whatsapp": "whatsapp://send",
+  "youtube": "vnd.youtube://",
+  "instagram": "instagram://app",
+  "facebook": "fb://",
+  "gmail": "googlegmail://",
+  "maps": "geo:0,0?q=",
+  "google maps": "geo:0,0?q=",
+  "spotify": "spotify://",
+  "telegram": "tg://",
+  "twitter": "twitter://",
+  "x": "twitter://",
+  "camera": "intent://#Intent;action=android.media.action.IMAGE_CAPTURE;end",
+  "playstore": "market://",
+  "play store": "market://",
+  "settings": "intent://#Intent;action=android.settings.SETTINGS;end"
+};
+
+function openApp(appName) {
+  const key = Object.keys(APP_LINKS).find(k => appName.includes(k));
+  if (key) {
+    speak(appName + " khol raha hoon");
+    window.location.href = APP_LINKS[key];
+  } else {
+    speak(appName + " ke liye support nahi hai abhi, sirf WhatsApp, YouTube, Instagram, Maps jaise common apps khulte hain");
+  }
+}
+
+async function askAI(question) {
+  const apiKey = apiKeyBox.value.trim();
+  if (!apiKey) {
+    speak("Pehle apni API key daalo upar wale box me");
+    return;
+  }
+  speak("Sochne do...");
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 300,
+        messages: [{ role: "user", content: question }]
+      })
+    });
+    const data = await response.json();
+    if (data.content && data.content[0]) {
+      speak(data.content[0].text);
+    } else {
+      speak("Jawab nahi mila, error aaya: " + JSON.stringify(data));
+      log(JSON.stringify(data));
+    }
+  } catch (e) {
+    speak("Internet ya API me dikkat aa rahi hai");
+    log("Error: " + e.message);
+  }
+}
+
+startBtn.addEventListener('click', () => {
+  if (!running) {
+    running = true;
+    createRecognition();
+    try { recognition.start(); } catch(e){}
+    startBtn.textContent = "Assistant Band Karo";
+    statusEl.textContent = "Sun raha hoon... '" + WAKE_WORD + "' bolo";
+    log("Shuru ho gaya. '" + WAKE_WORD + "' bolke shuru karo.");
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance("Main taiyaar hoon"));
+  } else {
+    running = false;
+    try { recognition.stop(); } catch(e){}
+    startBtn.textContent = "Assistant Shuru Karo";
+    statusEl.textContent = "Ruka hua hai";
+  }
+});
+</script>
+
+</body>
+</html>    margin-top: 16px;
+    height: 60vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .status {
+    font-size: 13px;
+    color: #888;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<h1>🤖 MyJarvis</h1>
+
+<input type="password" id="apiKeyBox" placeholder="Yaha apni Anthropic API key paste karo">
+
+<button id="startBtn">Assistant Shuru Karo</button>
+<div class="status" id="status">Ruka hua hai</div>
+<div id="log"></div>
+
+<script>
+const WAKE_WORD = "jarvis"; // naam badalna ho to yaha badlo
+
+const logEl = document.getElementById('log');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const apiKeyBox = document.getElementById('apiKeyBox');
+
+let listeningForCommand = false;
+let running = false;
+
+// Saved API key wapas load karo
+apiKeyBox.value = localStorage.getItem('jarvis_api_key') || '';
+apiKeyBox.addEventListener('change', () => {
+  localStorage.setItem('jarvis_api_key', apiKeyBox.value);
+});
+
+function log(text) {
+  logEl.textContent += "\n" + text;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function speak(text) {
+  log("🤖 " + text);
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = "hi-IN";
+  window.speechSynthesis.speak(utter);
+}
+
+// Speech Recognition setup
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SpeechRecognition) {
+  statusEl.textContent = "Ye browser support nahi karta. Chrome use karo.";
+}
+
+let recognition;
+
+function createRecognition() {
+  recognition = new SpeechRecognition();
+  recognition.lang = "hi-IN";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+
+  recognition.onresult = (event) => {
+    const heard = event.results[0][0].transcript.toLowerCase().trim();
+    log("🎤 Suna: " + heard);
+    handleHeardText(heard);
+  };
+
+  recognition.onerror = (event) => {
+    if (running) {
+      setTimeout(() => { try { recognition.start(); } catch(e){} }, 500);
+    }
+  };
+
+  recognition.onend = () => {
+    if (running) {
+      setTimeout(() => { try { recognition.start(); } catch(e){} }, 300);
+    }
+  };
+}
+
+function handleHeardText(heard) {
+  if (!listeningForCommand) {
+    if (heard.includes(WAKE_WORD)) {
+      listeningForCommand = true;
+      speak("Haan bhai, bolo");
+    }
+    return;
+  }
+  listeningForCommand = false;
+  processCommand(heard);
+}
+
+function processCommand(command) {
+  if (command.startsWith("call ")) {
+    const name = command.replace("call ", "").trim();
+    speak(name + " ko call karne ke liye dialer khol raha hoon");
+    window.location.href = "tel:" + encodeURIComponent(name);
+  }
+  else if (command.startsWith("message ")) {
+    const rest = command.replace("message ", "").trim();
+    const parts = rest.split(" ");
+    const name = parts[0];
+    const text = parts.slice(1).join(" ");
+    speak(name + " ke liye message tayyar kar raha hoon");
+    window.location.href = "sms:" + encodeURIComponent(name) + "?body=" + encodeURIComponent(text);
+  }
+  else if (command.startsWith("open ")) {
     speak("Browser se apps seedhe nahi khul sakte, lekin main tumhe bata sakta hoon");
   }
   else {
